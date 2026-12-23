@@ -246,7 +246,7 @@ function App() {
 
           <div className="control-panel">
             <div className="control-header">
-              Etnisiter i Norge (SSB tabell 09817) 2026
+              Etnisiter i Norge (<a href="https://www.ssb.no/statbank/table/09817/">SSB tabell 00917</a>) 2026
             </div>
 
             {countries && (
@@ -296,7 +296,7 @@ function App() {
         {/* Control Panel 2 */}
         <div className="control-panel">
           <div className="control-header">
-            Alder i Norge (SSB tabell 07459) 2026
+            Alder i Norge (<a href="https://www.ssb.no/statbank/table/07459/">SSB tabell 07459</a>) 2026
           </div>
 
           {ssbDataAlder && (
@@ -327,7 +327,7 @@ function App() {
                 })
                 .map(([key, label]) => (
                   <option key={key} value={key}>
-                    {label}
+                    {label}, (f. {new Date().getFullYear() - parseInt(label)})
                   </option>
                 ))}
             </select>
