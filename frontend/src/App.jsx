@@ -246,7 +246,7 @@ function App() {
 
           <div className="control-panel">
             <div className="control-header">
-              Etnisiter i Norge (<a href="https://www.ssb.no/statbank/table/09817/">SSB tabell 00917</a>) 2026
+              Etnisiter i Norge (<a href="https://www.ssb.no/statbank/table/09817/">SSB tabell 09817</a>) 2026
             </div>
 
             {countries && (
