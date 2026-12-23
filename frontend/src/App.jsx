@@ -5,11 +5,21 @@ import "./App.css";
 import { API_URL } from "./api.js";
 
 function App() {
-  const [kartpopData, setKartpopData] = useState([]);
-  const [ssbData, setSsbData] = useState(null);
+  const [kommuneCoordinates, setKommuneCoordinates] = useState([]);
+  const [totalPopulation, setTotalPopulation] = useState([]);
+  const [countries, setCountries] = useState(null);
+
   const [selectedKey, setSelectedKey] = useState("");
-  const [selectedLabel, setSelectedLabel] = useState("");
+  const [selectedCountry, setSelectedCountry] = useState("");
+
+  const [ssbDataAlder, setSsbDataAlder] = useState(null);
+  const [selectedAlder, setSelectedAlder] = useState("");
+  const [selectedLabelAlder, setSelectedLabelAlder] = useState("");
+
+
+  const [prosentandel, setProsentandel] = useState([]);
   const [population, setPopulation] = useState([]);
+
   const [loading, setLoading] = useState(false);
 
   const mapRef = useRef(null);
@@ -18,11 +28,13 @@ function App() {
 
   const mergedData = useMemo(
     () =>
-      kartpopData.map((item, index) => ({
+      kommuneCoordinates.map((item, index) => ({
         ...item,
         population: population[index] ?? 0,
+        prosentandel: prosentandel[index] ?? 0,
+        totalPopulation: totalPopulation[index] ?? 0,
       })),
-    [kartpopData, population]
+    [kommuneCoordinates, population, prosentandel, totalPopulation]
   );
 
   const getRadius = (value) => {
@@ -58,9 +70,15 @@ function App() {
       }).addTo(mapInstanceRef.current);
 
       marker.bindTooltip(
+        // `
+        //   <h3>${city.kommune}</h3>
+        //   Alle: ${city.totalPopulation}<br>
+        //   ${selectedCountry}: ${city.population}, ${city.prosentandel}%
+        // `,
         `
           <h3>${city.kommune}</h3>
-          ${selectedLabel}: ${city.population}
+          Alle: ${city.totalPopulation}<br>
+          ${selectedCountry}: ${city.population}
         `,
         {
           direction: "top",
@@ -70,61 +88,105 @@ function App() {
 
       markersRef.current.push(marker);
     });
-  }, [mergedData, selectedLabel, clearMarkers]);
+  }, [mergedData, selectedCountry, clearMarkers]);
 
-  const fetchKommuneData = async () => {
+  const fetchKommuneCoordinates = async () => {
     const res = await fetch(`${API_URL}/kartpop`);
-    setKartpopData(await res.json());
+    const data = await res.json();
+    setKommuneCoordinates(data);
+    return data;
   };
 
-  const fetchSsbMetadata = async () => {
+  const fetchTotalPopulation = async (kommuneData) => {
+    const ssbIds = kommuneData.map((item) => item.ssbid).join(",");
+    const res = await fetch(`https://data.ssb.no/api/pxwebapi/v2/tables/01222/data?lang=no&valuecodes[Contentscode]=Folketallet11&valuecodes[Tid]=2026K1&valuecodes[Region]=${ssbIds}`);
+    const json = await res.json();
+    const values = json?.value;
+    setTotalPopulation(values);
+  };
+
+  const fetchCountries = async () => {
     const res = await fetch(
       "https://data.ssb.no/api/pxwebapi/v2/tables/09817/metadata?lang=no"
     );
-
     const json = await res.json();
-
     const labels = json?.dimension?.Landbakgrunn?.category?.label;
-
     const filtered = Object.fromEntries(
       Object.entries(labels).slice(0, -5)
     );
-    // console.log(filtered)
-    // console.log({1010: "Norge",...filtered});
-    setSsbData({
+    setCountries({
       1010: "Norge",
       ...filtered,
     });
-    // setSsbData(filtered);
+  };
+
+  const fetchSsbMetadataAlder = async () => {
+    const res = await fetch(
+      "https://data.ssb.no/api/pxwebapi/v2/tables/07459/metadata?lang=no"
+    );
+    const json = await res.json();
+    const labels = json?.dimension?.Alder?.category?.label;
+    const filtered = Object.fromEntries(
+      Object.entries(labels).slice(0, -5)
+    );
+    console.log(filtered)
+    setSsbDataAlder(filtered);
   };
 
   const fetchPopulationData = async (landbakgrunn) => {
-    if (!kartpopData.length) return;
+    if (!kommuneCoordinates.length) return;
 
-    const ssbIds = kartpopData.map((item) => item.ssbid).join(",");
-
+    const ssbIds = kommuneCoordinates.map((item) => item.ssbid).join(",");
     try {
-      let result = [];
+      let population = [];
+      let prosentandel = [];
 
-      if (landbakgrunn == 1010) { // in country is norway: do some calculations
+      if (landbakgrunn == 1010) { // if country is norway: do some calculations
         const res = await fetch(
           `https://data.ssb.no/api/pxwebapi/v2/tables/09817/data?lang=no&valuecodes[Contentscode]=Personer1,AndelBefolkning&valuecodes[Region]=${ssbIds}&valuecodes[Tid]=2026&valuecodes[Landbakgrunn]=999`
         );
         const data = await res.json();
         const values = data.value;
+        const pop = values.filter((_, i) => i % 2 === 0);
+        const pro = values.filter((_, i) => i % 2 === 1)
 
-        for (let i = 0; i < values.length; i += 2) {
-          const num = values[i];
-          const frac = values[i + 1];
-          result.push(frac ? Math.trunc((num / frac * 100) - num) : null);
+        for (let i = 0; i < pop.length; i += 1) {
+          population.push(totalPopulation[i] - pop[i]);
+          prosentandel.push((100 - pro[i]).toFixed(2));
         }
+        
       } else {
         const response = await fetch(
-          `https://data.ssb.no/api/pxwebapi/v2/tables/09817/data?lang=no&valuecodes[Contentscode]=Personer1&valuecodes[Region]=${ssbIds}&valuecodes[Tid]=2026&valuecodes[Landbakgrunn]=${landbakgrunn}`
+          `https://data.ssb.no/api/pxwebapi/v2/tables/09817/data?lang=no&valuecodes[Contentscode]=Personer1,AndelBefolkning&valuecodes[Region]=${ssbIds}&valuecodes[Tid]=2026&valuecodes[Landbakgrunn]=${landbakgrunn}`
         );
         const data = await response.json();
-        result = data?.value ?? [];
+        const result = data?.value ?? [];
+        population = result.filter((_, i) => i % 2 === 0);
+        prosentandel = result.filter((_, i) => i % 2 === 1);
       }
+
+      setPopulation(population);
+      setProsentandel(prosentandel);
+    } catch (err) {
+      console.error("Failed to fetch population data:", err);
+    }
+
+    setLoading(false);
+  };
+
+  const fetchPopulationDataAlder = async (alder) => {
+    if (!kommuneCoordinates.length) return;
+
+    const ssbIds = kommuneCoordinates.map((item) => item.ssbid).join(",");
+
+    try {
+      let result = [];
+      const response = await fetch(
+        `https://data.ssb.no/api/pxwebapi/v2/tables/07459/data?lang=no&valuecodes[Contentscode]=Personer1&valuecodes[Region]=${ssbIds}&valuecodes[Tid]=2026&valuecodes[Alder]=${alder}`
+      );
+      const data = await response.json();
+      result = data?.value ?? [];
+      console.log(result)
 
       setPopulation(result);
     } catch (err) {
@@ -133,22 +195,17 @@ function App() {
 
     setLoading(false);
   };
-
-  // useEffect(() => {
-  //   setLoading(true);
-  //   fetchKommuneData();
-  //   fetchSsbMetadata();
-  //   setLoading(false);
-  // }, []);
-
+  
   useEffect(() => {
     const loadData = async () => {
       setLoading(true);
 
       try {
+        const kommuneData = await fetchKommuneCoordinates();
         await Promise.all([
-          fetchKommuneData(),
-          fetchSsbMetadata(),
+          fetchCountries(),
+          fetchTotalPopulation(kommuneData),
+          fetchSsbMetadataAlder(),
         ]);
       } finally {
         setLoading(false);
@@ -181,59 +238,107 @@ function App() {
 
   return (
     <div className="app-container">
-      {/* Control Panel */}
-      <div className="control-panel">
-        {/* Header */}
-        <div className="control-header">
-          Etnisiter i Norge
+
+      <div className="controls-container">
+
+        {/* Control Panel 1 + Loader */}
+        <div className="controls-row">
+
+          <div className="control-panel">
+            <div className="control-header">
+              Etnisiter i Norge (SSB tabell 09817) 2026
+            </div>
+
+            {countries && (
+              <select
+                value={selectedKey}
+                disabled={loading}
+                onChange={(e) => {
+                  const key = e.target.value;
+
+                  setSelectedKey(key);
+                  setSelectedCountry(countries[key]);
+                  setLoading(true);
+                  setSelectedAlder("");
+
+                  fetchPopulationData(key).finally(() => {
+                    setLoading(false);
+                  });
+                }}
+                className={`control-select ${loading ? "disabled" : ""}`}
+              >
+                <option value="" hidden>Velg et land</option>
+
+                {Object.entries(countries)
+                  .sort(([, labelA], [, labelB]) =>
+                    labelA.localeCompare(labelB, "no", {
+                      sensitivity: "base",
+                    })
+                  )
+                  .map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+              </select>
+            )}
+          </div>
+
+          {loading && (
+            <div className="loading-box">
+              <span className="spinner" />
+                Laster inn data...
+            </div>
+          )}
+
         </div>
 
-        {/* Select */}
-        {ssbData && (
-          <select
-            value={selectedKey}
-            disabled={loading}
-            onChange={(e) => {
-              const key = e.target.value;
-
-              setSelectedKey(key);
-              setSelectedLabel(ssbData[key]);
-              setLoading(true);
-
-              fetchPopulationData(key).finally(() => {
-                setLoading(false);
-              });
-            }}
-            className={`control-select ${loading ? "disabled" : ""}`}
-          >
-            <option value="">Velg et land</option>
-            {Object.entries(ssbData)
-              .sort(([, labelA], [, labelB]) => labelA.localeCompare(labelB, "no", { sensitivity: "base" }))
-              .map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        )}
-
-        {/* Info */}
-        {/* <div className="info-text">
-          <div><b>Key:</b> {selectedKey || "—"}</div>
-          <div><b>Value:</b> {selectedLabel || "—"}</div>
-        </div> */}
-
-        {/* Loading */}
-        {loading && (
-          <div className="loading-box">
-            <span className="spinner" />
-            Laster inn data...
+        {/* Control Panel 2 */}
+        <div className="control-panel">
+          <div className="control-header">
+            Alder i Norge (SSB tabell 07459) 2026
           </div>
-        )}
+
+          {ssbDataAlder && (
+            <select
+              value={selectedAlder}
+              disabled={loading}
+              onChange={(e) => {
+                const alder = e.target.value;
+
+                setSelectedAlder(alder);
+                setSelectedCountry(ssbDataAlder[alder]);
+                setLoading(true);
+                setSelectedKey("");
+
+                fetchPopulationDataAlder(alder).finally(() => {
+                  setLoading(false);
+                });
+              }}
+              className={`control-select ${loading ? "disabled" : ""}`}
+            >
+              <option value="" hidden>Velg alder</option>
+
+              {Object.entries(ssbDataAlder)
+                .sort(([, labelA], [, labelB]) => {
+                  const numA = parseInt(labelA, 10);
+                  const numB = parseInt(labelB, 10);
+                  return numA - numB;
+                })
+                .map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+            </select>
+          )}
+        </div>
+
       </div>
 
       {/* Map */}
       <div ref={mapRef} className="map-container" />
+
     </div>
   );
 }
